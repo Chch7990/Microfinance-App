@@ -1,0 +1,1 @@
+- [Portal source fidelity](portal-source-fidelity.md) — the uploaded microfinance portal is the source of truth for routes, UI, and business behavior.
