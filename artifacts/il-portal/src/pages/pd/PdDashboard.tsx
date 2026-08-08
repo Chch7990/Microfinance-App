@@ -287,7 +287,7 @@ export default function PdDashboard() {
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="🔍 Search MFI Client ID / Client ID / Name / Submitter…"
+            placeholder="🔍 Search MFI Loan ID / Client ID / Name / Submitter…"
             className="flex-1 min-w-[240px] border border-slate-300 rounded-lg px-3 py-2 text-sm"
           />
           <select
@@ -369,7 +369,7 @@ export default function PdDashboard() {
             <button
               onClick={() => {
                 const rows = filtered.map((c) => ({
-                  "MFI Client ID": c.ilClientId,
+                  "MFI Loan ID": c.ilClientId,
                   "Client ID": c.clientId,
                   "IL Loan ID": c.loanId,
                   "Client Name": c.clientName,
@@ -405,7 +405,7 @@ export default function PdDashboard() {
           <table className="w-full text-sm">
             <thead className="bg-slate-50 text-[10px] uppercase text-slate-500 font-bold tracking-wider">
               <tr>
-                <th className="text-left px-3 py-3">MFI Client ID</th>
+                <th className="text-left px-3 py-3">MFI Loan ID</th>
                 <th className="text-left px-3 py-3">Client ID</th>
                 <th className="text-left px-3 py-3">IL Loan ID</th>
                 <th className="text-left px-3 py-3">Client Name</th>
@@ -625,7 +625,7 @@ export default function PdDashboard() {
                 </h3>
                 {detail && (
                   <div className="text-xs text-slate-500 mt-0.5">
-                    MFI: <b className="font-mono">{detail.payload.ilClientId || "—"}</b> · Client
+                    MFI Loan ID: <b className="font-mono">{detail.payload.ilClientId || "—"}</b> · Client
                     ID: <b className="font-mono">{detail.clientId}</b> · By {detail.ownerName} (
                     {detail.ownerBranch}) ·{" "}
                     {new Date(detail.submittedAt).toLocaleString("en-IN")}
@@ -776,7 +776,7 @@ export default function PdDashboard() {
                   <PdStatusBadge value="Pending" />
                 </div>
                 <div className="text-xs text-slate-500 mt-0.5">
-                  MFI: <b className="font-mono">{pendingDetail.ilClientId || "—"}</b> · Client ID:{" "}
+                  MFI Loan ID: <b className="font-mono">{pendingDetail.ilClientId || "—"}</b> · Client ID:{" "}
                   <b className="font-mono">{pendingDetail.clientId}</b> ·{" "}
                   {pendingDetail.branch || "no branch"}
                 </div>
@@ -916,7 +916,7 @@ function ApplicantTab({ p }: { p: PdPayload }) {
       title="👤 Applicant Details"
       rows={[
         ["Client ID (IL)", p.clientId],
-        ["MFI Client ID", p.ilClientId],
+        ["MFI Loan ID", p.ilClientId],
         ["Loan ID (IL)", p.loanId],
         ["Full Name", p.name],
         ["Father / Husband Name", p.fatherName],

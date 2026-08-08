@@ -260,6 +260,40 @@ router.post("/pd/applications", requireAnyCaller, async (req, res) => {
   const clientName = String(payload["name"] ?? payload["a_name"] ?? "").trim();
   if (!clientId) return res.status(400).json({ ok: false, error: "clientId required" });
 
+  // A client can have only one active submission at a time. Returned or
+  // reopened applications are intentionally allowed to be submitted again.
+  const existingRows = await db
+    .select()
+    .from(pdApplicationsTable)
+    .where(sql`lower(${pdApplicationsTable.clientId}) = lower(${clientId})`)
+    .orderBy(desc(pdApplicationsTable.submittedAt));
+  const latest = existingRows[0];
+  if (
+    latest &&
+    latest.status !== "Returned" &&
+    latest.status !== "Reopened" &&
+    (latest.ownerUid === c.uid ||
+      String(latest.ownerBranch || "").toLowerCase() ===
+        String(c.branch || "").toLowerCase())
+  ) {
+    return res.status(409).json({
+      ok: false,
+      error: "This client has already been submitted and is locked until an admin returns it.",
+      applicationId: latest.id,
+    });
+  }
+
+  // Employee identity is server-owned so every submitted client carries the
+  // actual logged-in submitter, even if an old draft had stale employee fields.
+  const submittedPayload = {
+    ...payload,
+    emp_name: c.name,
+    emp_code: c.uid,
+    emp_branch: c.branch,
+    emp_date:
+      String(payload["emp_date"] ?? "").trim() ||
+      new Date().toISOString().slice(0, 10),
+  };
   const app = {
     id: genId(),
     ownerUid: c.uid,
@@ -268,7 +302,7 @@ router.post("/pd/applications", requireAnyCaller, async (req, res) => {
     clientId,
     clientName,
     status: "Pending",
-    payload,
+    payload: submittedPayload,
     photos,
     submittedAt: Date.now(),
   };
@@ -276,6 +310,31 @@ router.post("/pd/applications", requireAnyCaller, async (req, res) => {
   // Clear the draft after a successful submit
   await db.delete(pdApplicationDraftsTable).where(eq(pdApplicationDraftsTable.ownerUid, c.uid));
   res.json({ ok: true, application: app });
+});
+
+// User-facing client lookup. It returns the latest submitted snapshot for the
+// searched client so a second search never reuses a different client's draft.
+// Only the original owner or a user from the same branch can see the snapshot.
+// Keep this route before /pd/applications/:id so "by-client" is not treated as
+// an application id.
+router.get("/pd/applications/by-client/:clientId", requireAnyCaller, async (req, res) => {
+  const c = getCaller(req);
+  const clientId = String(req.params["clientId"] ?? "").trim();
+  if (!clientId) return res.status(400).json({ ok: false, error: "clientId required" });
+
+  const rows = await db
+    .select()
+    .from(pdApplicationsTable)
+    .where(sql`lower(${pdApplicationsTable.clientId}) = lower(${clientId})`)
+    .orderBy(desc(pdApplicationsTable.submittedAt));
+  const app = rows.find(
+    (row) =>
+      c.role === "admin" ||
+      row.ownerUid === c.uid ||
+      String(row.ownerBranch || "").toLowerCase() ===
+        String(c.branch || "").toLowerCase(),
+  );
+  res.json({ ok: true, application: app ?? null });
 });
 
 router.get("/pd/applications/:id", requireAnyCaller, async (req, res) => {

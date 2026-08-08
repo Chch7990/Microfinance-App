@@ -51,7 +51,7 @@ export default function PdMasterUpload() {
         {
           "Client ID (IL)": "96951",
           "Loan ID (IL)": "LN001",
-          "MFI Client ID": "MFI001",
+          "MFI Loan ID": "MFI001",
           "Full Name": "Manju Devi",
           "Father/Husband Name": "Bachan Singh",
           "Date of Birth": "1990-12-25",
@@ -78,7 +78,7 @@ export default function PdMasterUpload() {
       [
         "Client ID (IL)",
         "Loan ID (IL)",
-        "MFI Client ID",
+        "MFI Loan ID",
         "Full Name",
         "Father/Husband Name",
         "Date of Birth",
@@ -185,7 +185,7 @@ export default function PdMasterUpload() {
           <table className="w-full text-xs">
             <thead className="bg-slate-50 text-[10px] uppercase text-slate-500 sticky top-0">
               <tr>
-                <th className="text-left px-2 py-1.5">MFI Client ID</th>
+                <th className="text-left px-2 py-1.5">MFI Loan ID</th>
                 <th className="text-left px-2 py-1.5">Client ID</th>
                 <th className="text-left px-2 py-1.5">IL Loan ID</th>
                 <th className="text-left px-2 py-1.5">Client Name</th>

@@ -12,7 +12,7 @@ export type FullPdData = { application: PdApplication; adminOtherLoans: Record<s
 export async function downloadPdReportXlsx(filename: string, client: DashboardClientLite, full: FullPdData | null): Promise<void> {
   const rows: Record<string, unknown>[] = [
     { Field: "PD APPLICATION REPORT", Value: client.clientName || client.clientId },
-    { Field: "MFI Client ID", Value: client.ilClientId },
+    { Field: "MFI Loan ID", Value: client.ilClientId },
     { Field: "Client ID", Value: client.clientId },
     { Field: "IL Loan ID", Value: client.loanId },
     { Field: "Client Name", Value: client.clientName },

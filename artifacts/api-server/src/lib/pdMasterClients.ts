@@ -35,7 +35,10 @@ export const FATHER_HUSBAND_NAME_KEYS = ["Father/Husband Name"];
 export const BRANCH_KEYS = ["Branch Name", "Branch", "BranchName"];
 export const STATE_KEYS = ["State"];
 export const LOAN_ID_KEYS = ["Loan ID (IL)"];
-export const MFI_CLIENT_ID_KEYS = ["MFI Client ID"];
+// The current master upload uses "MFI Loan ID". Keep the legacy header as a
+// fallback so older uploads remain readable, but new uploads always prefer the
+// loan identifier.
+export const MFI_CLIENT_ID_KEYS = ["MFI Loan ID", "MFI Client ID"];
 export const DATE_OF_BIRTH_KEYS = ["Date of Birth"];
 export const CO_APPLICANT_NAME_KEYS = ["Co-Applicant Name"];
 export const CO_APPLICANT_DOB_KEYS = ["Date of Birth_2"];

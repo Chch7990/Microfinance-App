@@ -180,7 +180,7 @@ function SubmissionsReport() {
         "Admin Remarks": a.remarks ?? "",
         // Client
         "Client ID (IL)": a.clientId,
-        "MFI Client ID": p.ilClientId,
+        "MFI Loan ID": p.ilClientId,
         "IL Loan ID": p.loanId,
         "Client Name": p.name,
         "Father / Husband Name": p.fatherName,
@@ -555,7 +555,7 @@ function PendingReport() {
       name: "Pending PD",
       rows: filtered.map((c) => ({
         "Client ID": c.clientId,
-        "MFI Client ID": c.ilClientId,
+        "MFI Loan ID": c.ilClientId,
         "IL Loan ID": c.loanId,
         "Client Name": c.clientName,
         Branch: c.branch,
@@ -606,7 +606,7 @@ function PendingReport() {
               <thead className="bg-slate-50 text-[10px] uppercase text-slate-500 sticky top-0">
                 <tr>
                   <th className="text-left px-3 py-2">Client ID</th>
-                  <th className="text-left px-3 py-2">MFI ID</th>
+                  <th className="text-left px-3 py-2">MFI Loan ID</th>
                   <th className="text-left px-3 py-2">Name</th>
                   <th className="text-left px-3 py-2">Branch</th>
                   <th className="text-left px-3 py-2">State</th>

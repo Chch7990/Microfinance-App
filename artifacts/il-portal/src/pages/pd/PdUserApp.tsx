@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import PdLayout, { PdSidebarItem, PdSidebarLabel } from "./PdLayout";
 import type { SessionUser } from "../../lib/session";
-import { apiGet, apiPost, apiPut } from "../../lib/api";
+import { apiDelete, apiGet, apiPost, apiPut } from "../../lib/api";
 import { showToast } from "../../components/Toast";
 import {
   emptyPayload,
@@ -11,6 +11,7 @@ import {
   type PdSection,
   type PhotoEntry,
   type PdMasterClient,
+  type PdApplication,
 } from "./types";
 import { calcEligibility, inr } from "./eligibility";
 
@@ -22,6 +23,10 @@ export default function PdUserApp({ session }: { session: SessionUser }) {
   const [photos, setPhotos] = useState<PhotoEntry[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [savedAt, setSavedAt] = useState<number | null>(null);
+  const [selectedApplication, setSelectedApplication] = useState<PdApplication | null>(null);
+  const isLocked =
+    !!selectedApplication &&
+    !["Returned", "Reopened"].includes(selectedApplication.status);
   // Rows appended via the "Add Row" button are the only ones removable —
   // they're always appended at the end, so this just tracks how many of
   // the trailing otherLoans rows are user-added (reset to 0 whenever the
@@ -58,6 +63,7 @@ export default function PdUserApp({ session }: { session: SessionUser }) {
 
   // -- Autosave (debounced) --
   const saveTimer = useRef<number | null>(null);
+  const suppressAutosave = useRef(false);
   const saveMut = useMutation({
     mutationFn: (body: { payload: PdPayload; photos: PhotoEntry[] }) =>
       apiPut<{ ok: boolean; updatedAt: number }>("/pd/draft", body),
@@ -65,7 +71,11 @@ export default function PdUserApp({ session }: { session: SessionUser }) {
   });
 
   useEffect(() => {
-    if (!loaded) return;
+    if (!loaded || isLocked) return;
+    if (suppressAutosave.current) {
+      suppressAutosave.current = false;
+      return;
+    }
     if (saveTimer.current) window.clearTimeout(saveTimer.current);
     saveTimer.current = window.setTimeout(() => {
       saveMut.mutate({ payload, photos });
@@ -77,6 +87,13 @@ export default function PdUserApp({ session }: { session: SessionUser }) {
   }, [payload, photos, loaded]);
 
   function update<K extends keyof PdPayload>(key: K, value: PdPayload[K]) {
+    if (
+      key !== "clientId" &&
+      selectedApplication &&
+      !["Returned", "Reopened"].includes(selectedApplication.status)
+    ) {
+      return;
+    }
     setPayload((p) => ({ ...p, [key]: value }));
   }
 
@@ -92,9 +109,16 @@ export default function PdUserApp({ session }: { session: SessionUser }) {
     }
     setSearchBusy(true);
     setSearchMsg(null);
+    suppressAutosave.current = true;
+    if (saveTimer.current) window.clearTimeout(saveTimer.current);
     try {
       const target = payload.clientId.trim();
-      const masters = await apiGet<PdMasterClient[]>("/pd/master-clients");
+      const [masters, applicationResult] = await Promise.all([
+        apiGet<PdMasterClient[]>("/pd/master-clients"),
+        apiGet<{ ok: boolean; application: PdApplication | null }>(
+          `/pd/applications/by-client/${encodeURIComponent(target)}`,
+        ),
+      ]);
       const found = masters.find(
         (m) => String(m.clientId).trim().toLowerCase() === target.toLowerCase(),
       );
@@ -105,6 +129,46 @@ export default function PdUserApp({ session }: { session: SessionUser }) {
         });
         return;
       }
+
+      const existingApplication = applicationResult.application;
+      // The draft belongs to the current browser user, not to a client. Once
+      // a client is selected, remove the previous client's draft so its
+      // manual fields cannot be reused by the next search.
+      await apiDelete("/pd/draft");
+      setSelectedApplication(existingApplication);
+
+      // Always start a new client from a clean payload. A submitted
+      // application is the exception: its stored snapshot must be shown
+      // exactly as submitted, without applying current master data over it.
+      if (existingApplication) {
+        setPayload({ ...emptyPayload, ...existingApplication.payload });
+        setPhotos(existingApplication.photos ?? []);
+        setSavedAt(existingApplication.submittedAt);
+        setAddedLoanCount(0);
+        setSearchMsg({
+          kind: "ok",
+          text:
+            existingApplication.status === "Returned" ||
+            existingApplication.status === "Reopened"
+              ? `✅ Returned data loaded for ${existingApplication.clientName || target} · you can edit and resubmit`
+              : `✅ Submitted data loaded for ${existingApplication.clientName || target} · ${existingApplication.status} · Editing is locked until admin returns it.`,
+        });
+        return;
+      }
+
+      const cleanPayload: PdPayload = {
+        ...emptyPayload,
+        clientId: target,
+        emp_name: session.name,
+        emp_code: session.uid,
+        emp_branch: session.branch,
+        emp_date: new Date().toISOString().slice(0, 10),
+      };
+      setPayload(cleanPayload);
+      setPhotos([]);
+      setSavedAt(null);
+      setAddedLoanCount(0);
+
       // `found` is already extracted (fullName, loanId, mobileNo, etc. — see
       // MasterClientFields on the server) so we read those fields directly
       // instead of re-matching against literal header strings. A few extra
@@ -225,7 +289,10 @@ export default function PdUserApp({ session }: { session: SessionUser }) {
       } catch {
         // ignore
       }
-      setSearchMsg({ kind: "ok", text: `✅ Found: ${found.fullName || payload.clientId}${computedMfiId ? " · MFI ID: " + computedMfiId : " · MFI ID not found"}` });
+      setSearchMsg({
+        kind: "ok",
+        text: `✅ Found: ${found.fullName || target}${computedMfiId ? " · MFI Loan ID: " + computedMfiId : " · MFI Loan ID not found"}`,
+      });
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : "Lookup failed";
       setSearchMsg({ kind: "err", text: msg });
@@ -240,8 +307,15 @@ export default function PdUserApp({ session }: { session: SessionUser }) {
       apiPost<{ ok: boolean }>("/pd/applications", body),
     onSuccess: () => {
       showToast("✅ Application submitted", "ok");
-      setPayload(emptyPayload);
+      setPayload({
+        ...emptyPayload,
+        emp_name: session.name,
+        emp_code: session.uid,
+        emp_branch: session.branch,
+        emp_date: new Date().toISOString().slice(0, 10),
+      });
       setPhotos([]);
+      setSelectedApplication(null);
       setSection("clientSearch");
       qc.invalidateQueries({ queryKey: ["pd", "draft"] });
     },
@@ -249,14 +323,13 @@ export default function PdUserApp({ session }: { session: SessionUser }) {
   });
 
   const elig = useMemo(() => calcEligibility(payload), [payload]);
-
   // Auto-force decision to "Fail" when FOIR is Not Eligible
   useEffect(() => {
     if (!loaded) return;
-    if (elig.decision === "Not Eligible") {
+    if (!isLocked && elig.decision === "Not Eligible") {
       setPayload((p) => ({ ...p, decision: "Fail" }));
     }
-  }, [elig.decision, loaded]);
+  }, [elig.decision, loaded, isLocked]);
 
   if (!loaded) {
     return (
@@ -267,6 +340,10 @@ export default function PdUserApp({ session }: { session: SessionUser }) {
   }
 
   async function handleSubmit() {
+    if (isLocked) {
+      showToast("This application is locked until an admin returns it.", "err");
+      return;
+    }
     if (!payload.clientId) {
       showToast("Client ID is required", "err");
       return;
@@ -416,7 +493,7 @@ export default function PdUserApp({ session }: { session: SessionUser }) {
                     { label: "Applicant Name", value: payload.name },
                     { label: "Co-Applicant Name", value: payload.caName },
                     { label: "IL Application ID", value: payload.loanId },
-                    { label: "MFI Client ID", value: payload.ilClientId },
+                    { label: "MFI Loan ID", value: payload.ilClientId },
                   ].map(({ label, value }) => (
                     <div key={label} className="bg-white rounded-lg px-2 py-1.5 border border-blue-100">
                       <div className="text-[9px] font-bold uppercase text-slate-500">{label}</div>
@@ -427,7 +504,7 @@ export default function PdUserApp({ session }: { session: SessionUser }) {
               </div>
             )}
 
-            {/* Client Type — locked if MFI ID found */}
+            {/* Client Type — locked if MFI Loan ID found */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
               <div>
                 <Label>Client Type</Label>
@@ -461,7 +538,7 @@ export default function PdUserApp({ session }: { session: SessionUser }) {
             </div>
 
             <div className="mt-2 text-xs bg-blue-50 border border-blue-200 text-blue-800 rounded-lg px-3 py-2">
-              💡 If an MFI ID is found, Client Type auto-sets. Enter the Pass/Fail decision in the Case Study tab.
+              💡 If an MFI Loan ID is found, Client Type auto-sets. Enter the Pass/Fail decision in the Case Study tab.
             </div>
           </Card>
         )}
@@ -474,7 +551,7 @@ export default function PdUserApp({ session }: { session: SessionUser }) {
             <Grid>
               <ReadField label="Client ID (IL)" value={payload.clientId} />
               <ReadField label="Loan ID (IL)" value={payload.loanId} />
-              <Field label="MFI Client ID" value={payload.ilClientId} onChange={(v) => update("ilClientId", v)} />
+              <Field label="MFI Loan ID" value={payload.ilClientId} onChange={(v) => update("ilClientId", v)} />
               <ReadField label="Full Name" value={payload.name} />
               <ReadField label="Father / Husband Name" value={payload.fatherName} />
               <ReadField label="Date of Birth" value={payload.dob} />
@@ -903,7 +980,10 @@ export default function PdUserApp({ session }: { session: SessionUser }) {
 
         {section === "photos" && (
           <Card title="📷 Photo Upload" badge="5 Photos">
-            <PhotosSection photos={photos} setPhotos={setPhotos} />
+             <PhotosSection
+               photos={photos}
+               setPhotos={isLocked ? () => {} : setPhotos}
+             />
           </Card>
         )}
 
@@ -979,6 +1059,7 @@ export default function PdUserApp({ session }: { session: SessionUser }) {
   );
 
   function updateFamily(i: number, key: keyof PdPayload["family"][number], value: string) {
+    if (isLocked) return;
     setPayload((p) => {
       const next = [...p.family];
       next[i] = { ...next[i]!, [key]: value };
@@ -986,6 +1067,7 @@ export default function PdUserApp({ session }: { session: SessionUser }) {
     });
   }
   function updateLoan(i: number, key: keyof PdPayload["otherLoans"][number], value: string) {
+    if (isLocked) return;
     setPayload((p) => {
       const next = [...p.otherLoans];
       next[i] = { ...next[i]!, [key]: value };
@@ -993,6 +1075,7 @@ export default function PdUserApp({ session }: { session: SessionUser }) {
     });
   }
   function addLoanRow() {
+    if (isLocked) return;
     setPayload((p) => ({
       ...p,
       otherLoans: [
@@ -1018,6 +1101,7 @@ export default function PdUserApp({ session }: { session: SessionUser }) {
     return i >= payload.otherLoans.length - addedLoanCount;
   }
   function removeLoanRow(i: number) {
+    if (isLocked) return;
     if (!isLoanRowRemovable(i)) return;
     setPayload((p) => ({ ...p, otherLoans: p.otherLoans.filter((_, idx) => idx !== i) }));
     setAddedLoanCount((c) => Math.max(0, c - 1));
@@ -1529,7 +1613,7 @@ function BranchClientsView({
         <input
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="🔍 Search by Client ID / MFI ID / Loan ID / Name / Officer…"
+          placeholder="🔍 Search by Client ID / MFI Loan ID / Loan ID / Name / Officer…"
           className="w-full border border-slate-300 rounded px-3 py-2 text-sm"
         />
       </div>
@@ -1573,7 +1657,7 @@ function BranchClientsView({
                     </td>
                     <td className="px-3 py-2 text-xs text-slate-700 leading-relaxed">
                       <div><span className="text-slate-400">CID:</span> <b>{r.clientId}</b></div>
-                      {r.ilClientId && <div><span className="text-slate-400">MFI:</span> {r.ilClientId}</div>}
+                      {r.ilClientId && <div><span className="text-slate-400">MFI Loan ID:</span> {r.ilClientId}</div>}
                       {r.loanId && <div><span className="text-slate-400">Loan:</span> {r.loanId}</div>}
                     </td>
                     <td className="px-3 py-2">
